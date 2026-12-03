@@ -1,49 +1,49 @@
 
-name: Build TV Android Store APK
+name: Build APK
 
 on:
   workflow_dispatch:
   push:
-    paths:
-      - 'TV_ANDROID_STORE_Android_Project.zip'
-      - '.github/workflows/build-apk.yml'
+    branches:
+      - main
 
 jobs:
   build:
     runs-on: ubuntu-latest
+
     steps:
-      - name: Ambil kode repositori
+      - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Siapkan Java
-        uses: actions/setup-java@v5
+      - name: Set up Java
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      - name: Siapkan Android SDK
+      - name: Set up Android SDK
         uses: android-actions/setup-android@v4
 
-      - name: Setujui lisensi Android
-        run: yes | sdkmanager --licenses
+      - name: Accept Android licenses
+        run: yes | sdkmanager --licenses || true
 
-      - name: Ekstrak proyek
-        run: unzip -o TV_ANDROID_STORE_Android_Project.zip -d project
+      - name: Extract Android project
+        run: |
+          mkdir -p project
+          unzip -o TV_ANDROID_STORE_Android_Project.zip -d project
 
-      - name: Buat APK
+      - name: Install Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Build APK
         run: |
           cd project
-          GRADLEW=$(find . -name gradlew -type f | head -n 1)
-          if [ -z "$GRADLEW" ]; then
-            echo "File gradlew tidak ditemukan"
-            exit 1
-          fi
-          cd "$(dirname "$GRADLEW")"
-          chmod +x gradlew
-          ./gradlew assembleDebug
+          gradle assembleDebug
 
-      - name: Simpan APK
+      - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: TV-ANDROID-STORE-APK
-          path: project/**/build/outputs/apk/debug/*.apk
+          name: TV-Android-Store-APK
+          path: project/app/build/outputs/apk/debug/*.apk
