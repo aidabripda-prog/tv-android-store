@@ -1,4 +1,3 @@
-
 name: Build APK
 
 on:
@@ -31,6 +30,26 @@ jobs:
         run: |
           mkdir -p project
           unzip -o TV_ANDROID_STORE_Android_Project.zip -d project
+
+      - name: Fix Android project
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          p = Path("project/app/build.gradle.kts")
+          s = p.read_text()
+          s, n = re.subn(
+              r'(?ms)^\s*ndk\s*\{\s*.*?^\s*\}\s*',
+              '',
+              s
+          )
+          if n != 1:
+              raise SystemExit(f"Blok ndk ditemukan: {n}, perlu pemeriksaan")
+          p.write_text(s)
+          print("Blok ndk berhasil diperbaiki")
+
+          PY
 
       - name: Install Gradle
         uses: gradle/actions/setup-gradle@v4
