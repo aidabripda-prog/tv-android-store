@@ -22,7 +22,7 @@ jobs:
           java-version: '17'
 
       - name: Siapkan Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
 
       - name: Setujui lisensi Android
         run: yes | sdkmanager --licenses
