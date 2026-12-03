@@ -1,3 +1,4 @@
+
 name: Build TV Android Store APK
 
 on:
@@ -11,36 +12,37 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
+      - name: Ambil kode repositori
         uses: actions/checkout@v4
 
-      - name: Setup Java
-        uses: actions/setup-java@v4
+      - name: Siapkan Java
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
 
-      - name: Setup Android SDK
+      - name: Siapkan Android SDK
         uses: android-actions/setup-android@v3
 
-      - name: Extract project
-        run: |
-          unzip -o TV_ANDROID_STORE_Android_Project.zip -d project
-          find project -name gradlew -type f
+      - name: Setujui lisensi Android
+        run: yes | sdkmanager --licenses
 
-      - name: Build APK
+      - name: Ekstrak proyek
+        run: unzip -o TV_ANDROID_STORE_Android_Project.zip -d project
+
+      - name: Buat APK
         run: |
           cd project
           GRADLEW=$(find . -name gradlew -type f | head -n 1)
           if [ -z "$GRADLEW" ]; then
-            echo "gradlew tidak ditemukan"
+            echo "File gradlew tidak ditemukan"
             exit 1
           fi
           cd "$(dirname "$GRADLEW")"
           chmod +x gradlew
           ./gradlew assembleDebug
 
-      - name: Upload APK
+      - name: Simpan APK
         uses: actions/upload-artifact@v4
         with:
           name: TV-ANDROID-STORE-APK
