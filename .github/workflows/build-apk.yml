@@ -30,6 +30,10 @@ jobs:
         run: |
           mkdir -p project
           unzip -o TV_ANDROID_STORE_Android_Project.zip -d project
+                - name: Show app source
+        run: |
+          echo "===== MAIN ACTIVITY ====="
+          cat project/app/src/main/java/com/example/tvandroidstore/MainActivity.kt
 
       - name: Fix Android project
         run: |
