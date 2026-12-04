@@ -31,7 +31,66 @@ jobs:
           mkdir -p project
           unzip -o TV_ANDROID_STORE_Android_Project.zip -d project
 
-      - name: Configure voice search dependency and permission
+      - name: Fix extracted Gradle configuration
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          f = Path("project/app/build.gradle.kts")
+          if not f.exists():
+              raise SystemExit("app/build.gradle.kts tidak ditemukan di ZIP")
+
+          s = f.read_text()
+
+          s = re.sub(
+              r'(?m)^[ \t]*ndk[ \t]*\{[ \t]*\n[ \t]*abiFilters[ \t]*\+=[ \t]*listOf\([^\n]*\)[ \t]*\n[ \t]*\}[ \t]*\n?',
+              '',
+              s
+          )
+
+          m = re.search(r'(?m)^[ \t]*defaultConfig[ \t]*\{', s)
+          if not m:
+              raise SystemExit("Blok defaultConfig tidak ditemukan")
+
+          opening = s.find("{", m.start())
+          depth = 0
+          closing = -1
+
+          for i in range(opening, len(s)):
+              if s[i] == "{":
+                  depth += 1
+              elif s[i] == "}":
+                  depth -= 1
+                  if depth == 0:
+                      closing = i
+                      break
+
+          if closing < 0:
+              raise SystemExit("Blok defaultConfig tidak lengkap")
+
+          abi = '''
+                  ndk {
+                      abiFilters += listOf("armeabi-v7a", "arm64-v8a")
+                  }
+          '''
+
+          if "abiFilters" not in s[opening:closing]:
+              s = s[:closing] + abi + s[closing:]
+
+          if "androidx.webkit:webkit" not in s:
+              s += '''
+          
+          dependencies {
+              implementation("androidx.webkit:webkit:1.12.1")
+          }
+          '''
+
+          f.write_text(s)
+          print("Konfigurasi Gradle berhasil diperbaiki")
+          PY
+
+      - name: Configure native voice search
         run: |
           python3 - <<'PY'
           from pathlib import Path
@@ -39,14 +98,14 @@ jobs:
 
           root = Path("project")
           manifest = root / "app/src/main/AndroidManifest.xml"
-          gradle = root / "app/build.gradle.kts"
           activity = root / "app/src/main/java/com/example/tvandroidstore/MainActivity.kt"
 
-          for f in (manifest, gradle, activity):
+          for f in (manifest, activity):
               if not f.exists():
-                  raise SystemExit("File proyek tidak ditemukan: " + str(f))
+                  raise SystemExit("File tidak ditemukan: " + str(f))
 
           xml = manifest.read_text()
+
           if "android.permission.RECORD_AUDIO" not in xml:
               xml = re.sub(
                   r"(<manifest\b[^>]*>)",
@@ -54,17 +113,20 @@ jobs:
                   xml,
                   count=1
               )
+
           if "<queries>" not in xml:
               xml = xml.replace(
                   "</manifest>",
-                  '    <queries><intent><action android:name="android.speech.action.RECOGNIZE_SPEECH" /></intent></queries>\n</manifest>'
+                  '''
+              <queries>
+                  <intent>
+                      <action android:name="android.speech.action.RECOGNIZE_SPEECH" />
+                  </intent>
+              </queries>
+          </manifest>'''
               )
-          manifest.write_text(xml)
 
-          gs = gradle.read_text()
-          if "androidx.webkit:webkit" not in gs:
-              gs += '\n\ndependencies {\n    implementation("androidx.webkit:webkit:1.12.1")\n}\n'
-          gradle.write_text(gs)
+          manifest.write_text(xml)
 
           s = activity.read_text()
 
@@ -84,11 +146,12 @@ jobs:
                       raise SystemExit("Deklarasi package tidak ditemukan")
                   s = s[:m.end()] + line + "\n" + s[m.end():]
 
-          if "private val VOICE_PERMISSION_REQUEST" not in s:
-              anchor = "class MainActivity : Activity() {"
-              if anchor not in s:
-                  raise SystemExit("Deklarasi MainActivity tidak ditemukan")
+          anchor = "class MainActivity : Activity() {"
 
+          if anchor not in s:
+              raise SystemExit("Deklarasi MainActivity tidak ditemukan")
+
+          if "private val VOICE_PERMISSION_REQUEST" not in s:
               code = r'''
           private val VOICE_PERMISSION_REQUEST = 6101
           private val VOICE_RESULT_REQUEST = 6102
@@ -102,7 +165,10 @@ jobs:
 
           private fun startNativeVoiceSearch() {
               if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-                  requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), VOICE_PERMISSION_REQUEST)
+                  requestPermissions(
+                      arrayOf(Manifest.permission.RECORD_AUDIO),
+                      VOICE_PERMISSION_REQUEST
+                  )
               } else {
                   launchVoiceRecognizer()
               }
@@ -130,6 +196,7 @@ jobs:
               val script = """
               (function() {
                 if (window.SpeechRecognition || window.webkitSpeechRecognition) return;
+
                 function NativeSpeechRecognition() {
                   this.lang = 'id-ID';
                   this.continuous = false;
@@ -139,25 +206,34 @@ jobs:
                   this.onerror = null;
                   this.onend = null;
                 }
+
                 NativeSpeechRecognition.prototype.start = function() {
                   window.__tvAndroidActiveRecognition = this;
                   if (this.onstart) this.onstart({});
                   AndroidVoice.startVoiceSearch();
                 };
+
                 NativeSpeechRecognition.prototype.stop = function() {};
+
                 NativeSpeechRecognition.prototype.abort = function() {
                   window.__tvAndroidSpeechError('aborted');
                 };
+
                 window.SpeechRecognition = NativeSpeechRecognition;
                 window.webkitSpeechRecognition = NativeSpeechRecognition;
 
                 window.__tvAndroidSpeechResult = function(t) {
                   var r = window.__tvAndroidActiveRecognition;
                   if (!r) return;
+
                   var item = {transcript:t, confidence:0.95};
                   var result = [item];
                   result.isFinal = true;
-                  if (r.onresult) r.onresult({results:[result], resultIndex:0});
+
+                  if (r.onresult) {
+                    r.onresult({results:[result], resultIndex:0});
+                  }
+
                   if (r.onend) r.onend({});
                   window.__tvAndroidActiveRecognition = null;
                 };
@@ -165,6 +241,7 @@ jobs:
                 window.__tvAndroidSpeechError = function(e) {
                   var r = window.__tvAndroidActiveRecognition;
                   if (!r) return;
+
                   if (r.onerror) r.onerror({error:e});
                   if (r.onend) r.onend({});
                   window.__tvAndroidActiveRecognition = null;
@@ -172,14 +249,19 @@ jobs:
               })();
               """
 
-              if WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT):
+              if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
                   WebViewCompat.addDocumentStartJavaScript(
                       webView,
                       script,
                       setOf("https://vermillion-cajeta-aec9c2.netlify.app")
                   )
-              else:
-                  Toast.makeText(this, "Android System WebView perlu diperbarui", Toast.LENGTH_LONG).show()
+              } else {
+                  Toast.makeText(
+                      this,
+                      "Android System WebView perlu diperbarui",
+                      Toast.LENGTH_LONG
+                  ).show()
+              }
           }
 
           override fun onRequestPermissionsResult(
@@ -188,30 +270,49 @@ jobs:
               grantResults: IntArray
           ) {
               super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+
               if (requestCode == VOICE_PERMISSION_REQUEST) {
-                  if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+                  if (grantResults.isNotEmpty() &&
+                      grantResults[0] == PackageManager.PERMISSION_GRANTED) {
                       launchVoiceRecognizer()
                   } else {
-                      webView.evaluateJavascript("window.__tvAndroidSpeechError('not-allowed')", null)
+                      webView.evaluateJavascript(
+                          "window.__tvAndroidSpeechError('not-allowed')",
+                          null
+                      )
                   }
               }
           }
 
-          override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+          override fun onActivityResult(
+              requestCode: Int,
+              resultCode: Int,
+              data: Intent?
+          ) {
               super.onActivityResult(requestCode, resultCode, data)
+
               if (requestCode == VOICE_RESULT_REQUEST) {
                   if (resultCode == Activity.RESULT_OK) {
-                      val spoken = data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+                      val spoken = data
+                          ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+                          ?.firstOrNull()
+
                       if (!spoken.isNullOrBlank()) {
                           webView.evaluateJavascript(
                               "window.__tvAndroidSpeechResult(" + JSONObject.quote(spoken) + ")",
                               null
                           )
                       } else {
-                          webView.evaluateJavascript("window.__tvAndroidSpeechError('no-match')", null)
+                          webView.evaluateJavascript(
+                              "window.__tvAndroidSpeechError('no-match')",
+                              null
+                          )
                       }
                   } else {
-                      webView.evaluateJavascript("window.__tvAndroidSpeechError('no-match')", null)
+                      webView.evaluateJavascript(
+                          "window.__tvAndroidSpeechError('no-match')",
+                          null
+                      )
                   }
               }
           }
@@ -219,17 +320,18 @@ jobs:
 
               s = s.replace(anchor, anchor + "\n" + code, 1)
 
-          if "configureNativeVoice()" not in s:
-              if "webView = WebView(this)" not in s:
-                  raise SystemExit("Pembuatan WebView tidak ditemukan")
+          if not re.search(r"(?m)^\s*configureNativeVoice\(\)\s*$", s):
+              if "configureWebView(webView)" not in s:
+                  raise SystemExit("Pemanggilan configureWebView tidak ditemukan")
+
               s = s.replace(
-                  "webView = WebView(this)",
-                  "webView = WebView(this)\n    configureNativeVoice()",
+                  "configureWebView(webView)",
+                  "configureWebView(webView)\n    configureNativeVoice()",
                   1
               )
 
           activity.write_text(s)
-          print("Konfigurasi pencarian suara selesai")
+          print("Penghubung suara Android selesai dipasang")
           PY
 
       - name: Install Gradle
