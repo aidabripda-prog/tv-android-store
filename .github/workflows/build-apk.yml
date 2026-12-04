@@ -31,28 +31,124 @@ jobs:
           mkdir -p project
           unzip -o TV_ANDROID_STORE_Android_Project.zip -d project
 
-      - name: Show app source
-        run: |
-          echo "===== MAIN ACTIVITY ====="
-          cat project/app/src/main/java/com/example/tvandroidstore/MainActivity.kt
-
-      - name: Fix Android project
+      - name: Fix Android project and microphone permission
         run: |
           python3 - <<'PY'
           from pathlib import Path
           import re
 
-          p = Path("project/app/build.gradle.kts")
-          s = p.read_text()
-          s, n = re.subn(
-              r'(?ms)^\s*ndk\s*\{\s*.*?^\s*\}\s*',
-              '',
-              s
-          )
-          if n != 1:
-              raise SystemExit(f"Blok ndk ditemukan: {n}, perlu pemeriksaan")
-          p.write_text(s)
-          print("Blok ndk berhasil diperbaiki")
+          root = Path("project")
+          manifest = root / "app/src/main/AndroidManifest.xml"
+          activity = root / "app/src/main/java/com/example/tvandroidstore/MainActivity.kt"
+
+          if not manifest.exists() or not activity.exists():
+              raise SystemExit("File Android tidak ditemukan. Build dihentikan.")
+
+          # Tambahkan izin mikrofon pada manifest
+          xml = manifest.read_text()
+          permission = 'android.permission.RECORD_AUDIO'
+
+          if permission not in xml:
+              xml = re.sub(
+                  r'(<manifest\b[^>]*>)',
+                  r'\1\n    <uses-permission android:name="android.permission.RECORD_AUDIO" />',
+                  xml,
+                  count=1
+              )
+          manifest.write_text(xml)
+
+          # Perbaiki konfigurasi Gradle lama
+          gradle_file = root / "app/build.gradle.kts"
+          if gradle_file.exists():
+              s = gradle_file.read_text()
+              s, n = re.subn(
+                  r'(?ms)^\s*ndk\s*\{\s*.*?^\s*\}\s*',
+                  '',
+                  s
+              )
+              if n > 1:
+                  raise SystemExit("Blok ndk lebih dari satu; perlu pemeriksaan.")
+              gradle_file.write_text(s)
+
+          # Tambahkan import yang diperlukan
+          s = activity.read_text()
+
+          if "import android.webkit.PermissionRequest" not in s:
+              s = s.replace(
+                  "import android.webkit.WebChromeClient",
+                  "import android.webkit.WebChromeClient\nimport android.webkit.PermissionRequest"
+              )
+
+          if "import android.content.pm.PackageManager" not in s:
+              s = s.replace(
+                  "import android.content.pm.PackageInstaller",
+                  "import android.content.pm.PackageInstaller\nimport android.content.pm.PackageManager"
+              )
+
+          # Tambahkan penampung permintaan izin
+          if "pendingMicrophoneRequest" not in s:
+              s = s.replace(
+                  "class MainActivity : Activity() {",
+                  """class MainActivity : Activity() {
+              private var pendingMicrophoneRequest: PermissionRequest? = null
+
+              override fun onRequestPermissionsResult(
+                  requestCode: Int,
+                  permissions: Array<out String>,
+                  grantResults: IntArray
+              ) {
+                  super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+                  if (requestCode == 2001) {
+                      val request = pendingMicrophoneRequest
+                      pendingMicrophoneRequest = null
+                      if (grantResults.isNotEmpty() &&
+                          grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+                          request?.grant(request.resources)
+                      } else {
+                          request?.deny()
+                      }
+                  }
+              }
+
+              private fun configureMicrophonePermission() {
+                  webView.webChromeClient = object : WebChromeClient() {
+                      override fun onPermissionRequest(request: PermissionRequest) {
+                          runOnUiThread {
+                              if (request.resources.contains(PermissionRequest.RESOURCE_AUDIO_CAPTURE)) {
+                                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
+                                      checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                                      pendingMicrophoneRequest = request
+                                      requestPermissions(
+                                          arrayOf(android.Manifest.permission.RECORD_AUDIO),
+                                          2001
+                                      )
+                                  } else {
+                                      request.grant(request.resources)
+                                  }
+                              } else {
+                                  request.deny()
+                              }
+                          }
+                      }
+                  }
+              }
+          """
+              )
+
+          # Pasang handler setelah WebView dibuat
+          if "configureMicrophonePermission()" not in s:
+              pattern = r'(webView\s*=\s*WebView\(this\))'
+              s, n = re.subn(
+                  pattern,
+                  r'\1\n        configureMicrophonePermission()',
+                  s,
+                  count=1
+              )
+              if n != 1:
+                  raise SystemExit("Lokasi pembuatan WebView tidak ditemukan.")
+
+          activity.write_text(s)
+          print("Izin mikrofon berhasil ditambahkan.")
           PY
 
       - name: Install Gradle
