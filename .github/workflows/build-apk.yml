@@ -135,9 +135,7 @@ jobs:
               "import android.Manifest",
               "import android.content.pm.PackageManager",
               "import android.speech.RecognizerIntent",
-              "import android.webkit.JavascriptInterface",
-              "import androidx.webkit.WebViewCompat",
-              "import androidx.webkit.WebViewFeature"
+              "import android.webkit.JavascriptInterface"
           ]
 
           for line in imports:
@@ -196,7 +194,6 @@ jobs:
 
               val script = """
               (function() {
-                // Gunakan pengenal suara native Android
                 function NativeSpeechRecognition() {
                   this.lang = 'id-ID';
                   this.continuous = false;
@@ -249,19 +246,32 @@ jobs:
               })();
               """
 
-              if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
-                  WebViewCompat.addDocumentStartJavaScript(
-                      webView,
-                      script,
-                      setOf("https://vermillion-cajeta-aec9c2.netlify.app")
-                  )
-              } else {
-                  Toast.makeText(
-                      this,
-                      "Android System WebView perlu diperbarui",
-                      Toast.LENGTH_LONG
-                  ).show()
+              // Tunggu halaman TV Android Store selesai dimuat,
+              // lalu pasang penghubung suara tanpa DOCUMENT_START_SCRIPT.
+              var attempts = 0
+              val injectVoiceScript = object : Runnable {
+                  override fun run() {
+                      attempts++
+
+                      val currentUrl = webView.url ?: ""
+                      if (
+                          currentUrl.startsWith("https://vermillion-cajeta-aec9c2.netlify.app") &&
+                          webView.progress >= 100
+                      ) {
+                          webView.evaluateJavascript(script, null)
+                      } else if (attempts < 80) {
+                          webView.postDelayed(this, 250)
+                      } else {
+                          Toast.makeText(
+                              this@MainActivity,
+                              "Halaman TV Android Store belum siap untuk pencarian suara",
+                              Toast.LENGTH_LONG
+                          ).show()
+                      }
+                  }
               }
+
+              webView.postDelayed(injectVoiceScript, 250)
           }
 
           override fun onRequestPermissionsResult(
