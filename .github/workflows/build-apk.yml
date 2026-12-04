@@ -44,7 +44,7 @@ jobs:
           if not manifest.exists() or not activity.exists():
               raise SystemExit("File Android tidak ditemukan. Build dihentikan.")
 
-          # Tambahkan izin mikrofon pada manifest
+          # Tambahkan izin mikrofon
           xml = manifest.read_text()
           permission = 'android.permission.RECORD_AUDIO'
 
@@ -55,10 +55,12 @@ jobs:
                   xml,
                   count=1
               )
+
           manifest.write_text(xml)
 
-          # Perbaiki konfigurasi Gradle lama
+          # Perbaiki konfigurasi Gradle
           gradle_file = root / "app/build.gradle.kts"
+
           if gradle_file.exists():
               s = gradle_file.read_text()
               s, n = re.subn(
@@ -67,10 +69,10 @@ jobs:
                   s
               )
               if n > 1:
-                  raise SystemExit("Blok ndk lebih dari satu; perlu pemeriksaan.")
+                  raise SystemExit("Blok ndk lebih dari satu.")
               gradle_file.write_text(s)
 
-          # Tambahkan import yang diperlukan
+          # Baca MainActivity
           s = activity.read_text()
 
           if "import android.webkit.PermissionRequest" not in s:
@@ -85,11 +87,9 @@ jobs:
                   "import android.content.pm.PackageInstaller\nimport android.content.pm.PackageManager"
               )
 
-          # Tambahkan penampung permintaan izin
+          # Tambahkan pengelola izin mikrofon
           if "pendingMicrophoneRequest" not in s:
-              s = s.replace(
-                  "class MainActivity : Activity() {",
-                  """class MainActivity : Activity() {
+              addition = '''
               private var pendingMicrophoneRequest: PermissionRequest? = null
 
               override fun onRequestPermissionsResult(
@@ -98,12 +98,14 @@ jobs:
                   grantResults: IntArray
               ) {
                   super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+
                   if (requestCode == 2001) {
                       val request = pendingMicrophoneRequest
                       pendingMicrophoneRequest = null
+
                       if (grantResults.isNotEmpty() &&
                           grantResults[0] == PackageManager.PERMISSION_GRANTED) {
-                          request?.grant(request.resources)
+                          request?.grant(arrayOf(PermissionRequest.RESOURCE_AUDIO_CAPTURE))
                       } else {
                           request?.deny()
                       }
@@ -114,7 +116,9 @@ jobs:
                   webView.webChromeClient = object : WebChromeClient() {
                       override fun onPermissionRequest(request: PermissionRequest) {
                           runOnUiThread {
-                              if (request.resources.contains(PermissionRequest.RESOURCE_AUDIO_CAPTURE)) {
+                              if (request.resources.contains(
+                                  PermissionRequest.RESOURCE_AUDIO_CAPTURE
+                              )) {
                                   if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
                                       checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
                                       pendingMicrophoneRequest = request
@@ -123,7 +127,7 @@ jobs:
                                           2001
                                       )
                                   } else {
-                                      request.grant(request.resources)
+                                      request.grant(arrayOf(PermissionRequest.RESOURCE_AUDIO_CAPTURE))
                                   }
                               } else {
                                   request.deny()
@@ -132,23 +136,33 @@ jobs:
                       }
                   }
               }
-          """
+          '''
+
+              s = s.replace(
+                  "class MainActivity : Activity() {",
+                  "class MainActivity : Activity() {\n" + addition
               )
 
-          # Pasang handler setelah WebView dibuat
-          if "configureMicrophonePermission()" not in s:
-              pattern = r'(webView\s*=\s*WebView\(this\))'
+          # Pastikan fungsi dipanggil setelah WebView dibuat
+          if not re.search(
+              r'(?m)^\s*configureMicrophonePermission\(\)\s*$',
+              s
+          ):
+              pattern = r'(?m)^(\s*)webView\s*=\s*WebView\(this\)\s*$'
+
               s, n = re.subn(
                   pattern,
-                  r'\1\n        configureMicrophonePermission()',
+                  lambda m: m.group(0) + "\n" + m.group(1) + "configureMicrophonePermission()",
                   s,
                   count=1
               )
+
               if n != 1:
                   raise SystemExit("Lokasi pembuatan WebView tidak ditemukan.")
 
           activity.write_text(s)
-          print("Izin mikrofon berhasil ditambahkan.")
+          print("Perbaikan izin mikrofon selesai.")
+
           PY
 
       - name: Install Gradle
