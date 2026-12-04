@@ -32,7 +32,7 @@ jobs:
           mkdir -p project
           unzip -o TV_ANDROID_STORE_Android_Project.zip -d project
 
-      - name: Fix extracted Gradle configuration
+      - name: Fix Gradle configuration
         run: |
           python3 - <<'PY'
           from pathlib import Path
@@ -40,7 +40,7 @@ jobs:
 
           f = Path("project/app/build.gradle.kts")
           if not f.exists():
-              raise SystemExit("app/build.gradle.kts tidak ditemukan di ZIP")
+              raise SystemExit("app/build.gradle.kts tidak ditemukan")
 
           s = f.read_text()
 
@@ -52,7 +52,7 @@ jobs:
 
           m = re.search(r'(?m)^[ \t]*defaultConfig[ \t]*\{', s)
           if not m:
-              raise SystemExit("Blok defaultConfig tidak ditemukan")
+              raise SystemExit("defaultConfig tidak ditemukan")
 
           opening = s.find("{", m.start())
           depth = 0
@@ -70,14 +70,12 @@ jobs:
           if closing < 0:
               raise SystemExit("Blok defaultConfig tidak lengkap")
 
-          abi = '''
+          if "abiFilters" not in s[opening:closing]:
+              s = s[:closing] + '''
                   ndk {
                       abiFilters += listOf("armeabi-v7a", "arm64-v8a")
                   }
-          '''
-
-          if "abiFilters" not in s[opening:closing]:
-              s = s[:closing] + abi + s[closing:]
+          ''' + s[closing:]
 
           if "androidx.webkit:webkit" not in s:
               s += '''
@@ -88,10 +86,9 @@ jobs:
           '''
 
           f.write_text(s)
-          print("Konfigurasi Gradle berhasil diperbaiki")
           PY
 
-      - name: Configure native voice search
+      - name: Configure Android voice search
         run: |
           python3 - <<'PY'
           from pathlib import Path
@@ -101,9 +98,8 @@ jobs:
           manifest = root / "app/src/main/AndroidManifest.xml"
           activity = root / "app/src/main/java/com/example/tvandroidstore/MainActivity.kt"
 
-          for f in (manifest, activity):
-              if not f.exists():
-                  raise SystemExit("File tidak ditemukan: " + str(f))
+          if not manifest.exists() or not activity.exists():
+              raise SystemExit("File Android tidak ditemukan di ZIP")
 
           xml = manifest.read_text()
 
@@ -133,16 +129,18 @@ jobs:
 
           imports = [
               "import android.Manifest",
+              "import android.content.Intent",
               "import android.content.pm.PackageManager",
               "import android.speech.RecognizerIntent",
-              "import android.webkit.JavascriptInterface"
+              "import android.webkit.JavascriptInterface",
+              "import org.json.JSONObject"
           ]
 
           for line in imports:
               if line not in s:
                   m = re.search(r"(?m)^package [^\n]+\n", s)
                   if not m:
-                      raise SystemExit("Deklarasi package tidak ditemukan")
+                      raise SystemExit("Package Kotlin tidak ditemukan")
                   s = s[:m.end()] + line + "\n" + s[m.end():]
 
           anchor = "class MainActivity : Activity() {"
@@ -158,18 +156,16 @@ jobs:
           private inner class AndroidVoiceBridge {
               @JavascriptInterface
               fun startVoiceSearch() {
-                  runOnUiThread { startNativeVoiceSearch() }
-              }
-          }
-
-          private fun startNativeVoiceSearch() {
-              if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-                  requestPermissions(
-                      arrayOf(Manifest.permission.RECORD_AUDIO),
-                      VOICE_PERMISSION_REQUEST
-                  )
-              } else {
-                  launchVoiceRecognizer()
+                  runOnUiThread {
+                      if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                          requestPermissions(
+                              arrayOf(Manifest.permission.RECORD_AUDIO),
+                              VOICE_PERMISSION_REQUEST
+                          )
+                      } else {
+                          launchVoiceRecognizer()
+                      }
+                  }
               }
           }
 
@@ -184,8 +180,27 @@ jobs:
                   }
                   startActivityForResult(intent, VOICE_RESULT_REQUEST)
               } catch (e: Exception) {
-                  webView.evaluateJavascript("window.__tvAndroidSpeechError('not-available')", null)
-                  Toast.makeText(this, "Layanan pengenal suara tidak tersedia", Toast.LENGTH_LONG).show()
+                  sendVoiceError("not-available")
+              }
+          }
+
+          private fun sendVoiceResult(spoken: String) {
+              val safe = JSONObject.quote(spoken)
+              webView.post {
+                  webView.evaluateJavascript(
+                      "window.__tvAndroidSpeechResult && window.__tvAndroidSpeechResult($safe)",
+                      null
+                  )
+              }
+          }
+
+          private fun sendVoiceError(error: String) {
+              val safe = JSONObject.quote(error)
+              webView.post {
+                  webView.evaluateJavascript(
+                      "window.__tvAndroidSpeechError && window.__tvAndroidSpeechError($safe)",
+                      null
+                  )
               }
           }
 
@@ -202,16 +217,46 @@ jobs:
                   this.onresult = null;
                   this.onerror = null;
                   this.onend = null;
+                  this._listeners = {};
                 }
+
+                NativeSpeechRecognition.prototype.addEventListener = function(type, fn) {
+                  if (!this._listeners[type]) this._listeners[type] = [];
+                  if (typeof fn === 'function') this._listeners[type].push(fn);
+                };
+
+                NativeSpeechRecognition.prototype.removeEventListener = function(type, fn) {
+                  this._listeners[type] = (this._listeners[type] || []).filter(function(x) {
+                    return x !== fn;
+                  });
+                };
+
+                NativeSpeechRecognition.prototype.dispatchEvent = function(event) {
+                  var type = event && event.type;
+                  if (!type) return true;
+
+                  if (typeof this['on' + type] === 'function') {
+                    this['on' + type].call(this, event);
+                  }
+
+                  (this._listeners[type] || []).slice().forEach(function(fn) {
+                    fn.call(this, event);
+                  }, this);
+
+                  return true;
+                };
 
                 NativeSpeechRecognition.prototype.start = function() {
                   window.__tvAndroidActiveRecognition = this;
-                  if (this.onstart) this.onstart({});
-                  AndroidVoice.startVoiceSearch();
+                  this.dispatchEvent({type:'start'});
+                  if (window.AndroidVoice) {
+                    AndroidVoice.startVoiceSearch();
+                  } else {
+                    window.__tvAndroidSpeechError('bridge-unavailable');
+                  }
                 };
 
                 NativeSpeechRecognition.prototype.stop = function() {};
-
                 NativeSpeechRecognition.prototype.abort = function() {
                   window.__tvAndroidSpeechError('aborted');
                 };
@@ -225,35 +270,76 @@ jobs:
 
                   var item = {transcript:t, confidence:0.95};
                   var result = [item];
+                  result.item = function(i) { return this[i]; };
                   result.isFinal = true;
 
-                  if (r.onresult) {
-                    r.onresult({results:[result], resultIndex:0});
+                  var results = [result];
+                  results.item = function(i) { return this[i]; };
+
+                  r.dispatchEvent({
+                    type:'result',
+                    results:results,
+                    resultIndex:0
+                  });
+
+                  // Isi kolom pencarian sebagai pengaman jika halaman
+                  // tidak menerima event SpeechRecognition.
+                  var inputs = Array.prototype.slice.call(
+                    document.querySelectorAll('input')
+                  );
+
+                  var visible = inputs.filter(function(el) {
+                    var type = (el.type || 'text').toLowerCase();
+                    return !el.disabled && !el.readOnly &&
+                      type !== 'password' && type !== 'hidden' &&
+                      (el.offsetWidth || el.offsetHeight || el.getClientRects().length);
+                  });
+
+                  visible.sort(function(a,b) {
+                    function score(el) {
+                      var v = (
+                        (el.placeholder || '') + ' ' +
+                        (el.getAttribute('aria-label') || '') + ' ' +
+                        (el.name || '') + ' ' +
+                        (el.id || '')
+                      ).toLowerCase();
+
+                      return /cari|search|aplikasi|app/.test(v) ? 10 : 0;
+                    }
+                    return score(b) - score(a);
+                  });
+
+                  if (visible.length) {
+                    var input = visible[0];
+                    var setter = Object.getOwnPropertyDescriptor(
+                      HTMLInputElement.prototype, 'value'
+                    ).set;
+
+                    setter.call(input, t);
+                    input.dispatchEvent(new Event('input', {bubbles:true}));
+                    input.dispatchEvent(new Event('change', {bubbles:true}));
                   }
 
-                  if (r.onend) r.onend({});
+                  r.dispatchEvent({type:'end'});
                   window.__tvAndroidActiveRecognition = null;
                 };
 
                 window.__tvAndroidSpeechError = function(e) {
                   var r = window.__tvAndroidActiveRecognition;
                   if (!r) return;
-
-                  if (r.onerror) r.onerror({error:e});
-                  if (r.onend) r.onend({});
+                  r.dispatchEvent({type:'error', error:e});
+                  r.dispatchEvent({type:'end'});
                   window.__tvAndroidActiveRecognition = null;
                 };
               })();
               """
 
-              // Tunggu halaman TV Android Store selesai dimuat,
-              // lalu pasang penghubung suara tanpa DOCUMENT_START_SCRIPT.
               var attempts = 0
               val injectVoiceScript = object : Runnable {
                   override fun run() {
                       attempts++
-
                       val currentUrl = webView.url ?: ""
+
                       if (
                           currentUrl.startsWith("https://vermillion-cajeta-aec9c2.netlify.app") &&
                           webView.progress >= 100
@@ -282,14 +368,13 @@ jobs:
               super.onRequestPermissionsResult(requestCode, permissions, grantResults)
 
               if (requestCode == VOICE_PERMISSION_REQUEST) {
-                  if (grantResults.isNotEmpty() &&
-                      grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+                  if (
+                      grantResults.isNotEmpty() &&
+                      grantResults[0] == PackageManager.PERMISSION_GRANTED
+                  ) {
                       launchVoiceRecognizer()
                   } else {
-                      webView.evaluateJavascript(
-                          "window.__tvAndroidSpeechError('not-allowed')",
-                          null
-                      )
+                      sendVoiceError("not-allowed")
                   }
               }
           }
@@ -308,21 +393,12 @@ jobs:
                           ?.firstOrNull()
 
                       if (!spoken.isNullOrBlank()) {
-                          webView.evaluateJavascript(
-                              "window.__tvAndroidSpeechResult(" + JSONObject.quote(spoken) + ")",
-                              null
-                          )
+                          sendVoiceResult(spoken)
                       } else {
-                          webView.evaluateJavascript(
-                              "window.__tvAndroidSpeechError('no-match')",
-                              null
-                          )
+                          sendVoiceError("no-match")
                       }
                   } else {
-                      webView.evaluateJavascript(
-                          "window.__tvAndroidSpeechError('no-match')",
-                          null
-                      )
+                      sendVoiceError("no-match")
                   }
               }
           }
@@ -332,7 +408,7 @@ jobs:
 
           if not re.search(r"(?m)^\s*configureNativeVoice\(\)\s*$", s):
               if "configureWebView(webView)" not in s:
-                  raise SystemExit("Pemanggilan configureWebView tidak ditemukan")
+                  raise SystemExit("configureWebView tidak ditemukan")
 
               s = s.replace(
                   "configureWebView(webView)",
@@ -341,7 +417,7 @@ jobs:
               )
 
           activity.write_text(s)
-          print("Penghubung suara Android selesai dipasang")
+          print("Voice search Android telah dikonfigurasi")
           PY
 
       - name: Install Gradle
