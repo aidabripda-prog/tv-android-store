@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TV ANDROID STORE</title>
+<style>
+:root{color-scheme:dark;--bg:#0b1020;--panel:#151d31;--panel2:#1d2942;--line:#2b3855;--txt:#f4f7ff;--muted:#aab6ce;--accent:#54d6a0;--blue:#83aaff;--danger:#ff8d8d}
+*{box-sizing:border-box}body{margin:0;background:linear-gradient(145deg,#0b1020,#111a2d);color:var(--txt);font:15px system-ui,Segoe UI,Arial,sans-serif}
+header{position:sticky;top:0;z-index:5;background:#0b1020ed;border-bottom:1px solid var(--line);padding:14px 4vw;display:flex;align-items:center;gap:14px}
+.brand{font-size:20px;font-weight:800;letter-spacing:.4px}.brand span{color:var(--accent)}.grow{flex:1}
+button,.btn{border:0;border-radius:10px;background:var(--accent);color:#062017;padding:11px 15px;font-weight:750;cursor:pointer}
+button.secondary{background:var(--panel2);color:var(--txt);border:1px solid var(--line)}button.danger{background:#552c38;color:#ffe7e7}
+main{max-width:1120px;margin:26px auto;padding:0 18px}.hero{padding:25px;border:1px solid var(--line);border-radius:18px;background:radial-gradient(circle at 90% 10%,#254b5b,transparent 40%),var(--panel);margin-bottom:20px}
+h1{margin:0 0 7px;font-size:clamp(25px,5vw,38px)}p{color:var(--muted);line-height:1.5}.toolbar{display:flex;gap:10px;flex-wrap:wrap;margin:18px 0}.toolbar input{flex:1;min-width:190px}.toolbar #voiceSearch{flex:0 0 auto;min-width:54px;padding:11px 16px;font-size:18px}.toolbar #voiceSearch.listening{background:#ff7777;color:#260707}
+input,select,textarea{width:100%;background:#0d1527;color:var(--txt);border:1px solid var(--line);border-radius:10px;padding:12px;font:inherit}
+label{display:block;color:var(--muted);font-size:13px;margin:10px 0 6px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:14px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:15px;padding:14px;min-width:0}
+.appicon{height:120px;border-radius:12px;background:var(--panel2);display:grid;place-items:center;overflow:hidden;margin-bottom:12px;color:var(--blue);font-size:34px}
+.appicon img{width:100%;height:100%;object-fit:contain}.appname{font-size:18px;font-weight:800}.meta{font-size:12px;color:var(--muted);margin:5px 0 10px}.desc{font-size:13px;min-height:38px;color:#c5cee0;white-space:pre-wrap}
+.pill{display:inline-block;border:1px solid var(--line);border-radius:30px;padding:5px 9px;margin:3px 4px 3px 0;font-size:12px;color:var(--muted)}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.row>*{flex:1}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:18px;margin:18px 0}
+.hidden{display:none!important}.notice{padding:11px 13px;border-radius:10px;background:#172b37;color:#c6ffe8;margin:12px 0}.error{background:#3b202a;color:#ffd5dc}
+small{color:var(--muted)}.tabs{display:flex;gap:8px;flex-wrap:wrap}.tabs button.active{outline:2px solid var(--accent)}
+footer{text-align:center;padding:30px;color:var(--muted);font-size:12px}
+@media(max-width:520px){header{padding:12px}.brand{font-size:17px}main{padding:0 12px}.hero{padding:18px}.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.card{padding:10px}.appicon{height:90px}}
+</style>
+</head>
+<body>
+<header><div class="brand">▣ TV <span>ANDROID</span> STORE</div><div class="grow"></div><button id="loginOpen" class="secondary">Login</button><button id="logout" class="secondary hidden">Keluar</button></header>
+<main>
+<section class="hero"><h1>Koleksi aplikasi Anda.</h1><p>Temukan, periksa kompatibilitas, dan unduh aplikasi untuk Android TV / STB.</p><div id="who" class="pill">Belum login</div></section>
+<section id="config" class="panel">
+<h2>Hubungkan ke Supabase</h2><p>Isi URL project dan Publishable key (atau legacy anon key). Kunci ini boleh digunakan di website; jangan pernah masukkan service_role atau secret key.</p>
+<label>Project URL</label><input id="projectUrl" placeholder="https://xxxxx.supabase.co">
+<label>Publishable key / anon public key</label><input id="anonKey" placeholder="sb_publishable_... atau eyJ...">
+<div class="row" style="margin-top:12px"><button id="saveConfig">Simpan koneksi</button><button id="forgetConfig" class="secondary">Hapus konfigurasi</button></div>
+</section>
+<section id="auth" class="panel hidden">
+<h2>Login toko</h2><p>Akun dibuat melalui Supabase Authentication. Pendaftaran publik tidak disediakan di halaman ini.</p>
+<label>Email</label><input id="email" type="email" autocomplete="username">
+<label>Password</label><input id="password" type="password" autocomplete="current-password">
+<button id="signIn" style="margin-top:12px">Login</button>
+</section>
+<section id="store" class="hidden">
+<div class="toolbar"><input id="search" placeholder="Cari nama aplikasi atau deskripsi..." autocomplete="off"><button id="voiceSearch" class="secondary" type="button" aria-label="Cari dengan suara" title="Cari dengan suara">🎤</button><select id="categoryFilter"><option value="">Semua kategori</option></select></div>
+<div id="status" class="notice hidden"></div>
+<div id="apps" class="grid"></div>
+</section>
+<section id="admin" class="panel hidden">
+<h2>Panel administrator</h2><p>Tambahkan APK melalui upload Supabase (maksimal 50 MB) atau masukkan URL APK eksternal dari GitHub Releases untuk file yang lebih besar.</p>
+<div class="row"><div><label>Nama aplikasi</label><input id="appName" placeholder="Contoh: IPTV Player"></div><div><label>Nama paket (package name)</label><input id="packageName" placeholder="com.contoh.player"></div></div>
+<div class="row"><div><label>Kategori</label><input id="categoryName" list="categoryOptions" placeholder="IPTV, Player, Utility..."><datalist id="categoryOptions"></datalist></div><div><label>Versi</label><input id="version" placeholder="1.0.0"></div></div>
+<div class="row"><div><label>Version code</label><input id="versionCode" type="number" min="1" placeholder="1"></div><div><label>Android minimum</label><input id="minAndroid" placeholder="Contoh: Android 7"></div></div>
+<label>Arsitektur yang didukung</label><input id="abis" placeholder="armeabi-v7a, arm64-v8a (pisahkan koma)">
+<label>Deskripsi</label><textarea id="description" rows="3" placeholder="Keterangan aplikasi..."></textarea>
+<div class="row"><div><label>File APK (maksimal 50 MB, opsional jika memakai URL eksternal)</label><input id="apkFile" type="file" accept=".apk,application/vnd.android.package-archive"><label>URL APK eksternal (untuk file di atas 50 MB)</label><input id="externalUrl" type="url" placeholder="https://github.com/.../releases/download/.../nama.apk"></div><div><label>Logo aplikasi (opsional)</label><input id="iconFile" type="file" accept="image/png,image/jpeg,image/webp"></div></div>
+<label><input id="published" type="checkbox" style="width:auto"> Terbitkan di katalog setelah upload</label>
+<button id="uploadApp" style="margin-top:14px">Upload aplikasi</button>
+<div id="adminStatus" class="notice hidden"></div>
+</section>
+<section id="editPanel" class="panel hidden">
+<h2>Edit aplikasi</h2><p>Ubah informasi aplikasi. File APK atau logo hanya diganti jika Anda memilih file baru.</p>
+<input id="editId" type="hidden">
+<div class="row"><div><label>Nama aplikasi</label><input id="editName"></div><div><label>Nama paket</label><input id="editPackage"></div></div>
+<div class="row"><div><label>Kategori</label><input id="editCategory" list="categoryOptions"></div><div><label>Versi</label><input id="editVersion"></div></div>
+<div class="row"><div><label>Version code</label><input id="editVersionCode" type="number" min="1"></div><div><label>Android minimum</label><input id="editMinAndroid"></div></div>
+<label>Arsitektur yang didukung</label><input id="editAbis" placeholder="armeabi-v7a, arm64-v8a (pisahkan koma)">
+<label>Deskripsi</label><textarea id="editDescription" rows="3"></textarea>
+<div class="row"><div><label>Ganti file APK (opsional)</label><input id="editApkFile" type="file" accept=".apk,application/vnd.android.package-archive">
+<label>URL APK eksternal (opsional, untuk file di GitHub Releases)</label><input id="editExternalUrl" type="url" placeholder="https://github.com/.../releases/download/..."></div><div><label>Ganti logo (opsional)</label><input id="editIconFile" type="file" accept="image/png,image/jpeg,image/webp"></div></div>
+<label><input id="editPublished" type="checkbox" style="width:auto"> Tampilkan di katalog</label>
+<div class="row" style="margin-top:14px"><button id="saveEdit">Simpan perubahan</button><button id="cancelEdit" class="secondary">Batal</button></div>
+<div id="editStatus" class="notice hidden"></div>
+</section>
+</main>
+<footer>TV ANDROID STORE · Katalog pribadi</footer>
+<script type="module">
+import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+const $=id=>document.getElementById(id);
+let sb=null,user=null,isAdmin=false,categories=[],allApps=[];
+const DEFAULT_SUPABASE_URL='https://lnzprwbfnblcoubxrwao.supabase.co';
+const DEFAULT_SUPABASE_KEY='sb_publishable_nntQJjho8eK4__9LyDRbIw_ldfrXkCM';
+const cfgUrl=localStorage.getItem('tvas_url')||DEFAULT_SUPABASE_URL,cfgKey=localStorage.getItem('tvas_key')||DEFAULT_SUPABASE_KEY;
+$('projectUrl').value=cfgUrl;$('anonKey').value=cfgKey;
+function msg(el,text,error=false){el.textContent=text;el.classList.remove('hidden','error');if(error)el.classList.add('error')}
+function hide(el){el.classList.add('hidden')}
+function clean(s){return String(s||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function setState(){ $('config').classList.toggle('hidden',!!sb);$('auth').classList.toggle('hidden',!user);$('store').classList.toggle('hidden',!sb);$('loginOpen').classList.toggle('hidden',!sb||!!user);$('logout').classList.toggle('hidden',!user);$('who').textContent=user?(user.email+(isAdmin?' · ADMIN':' · PENGGUNA')):'Katalog publik';$('admin').classList.toggle('hidden',!user||!isAdmin);}
+async function connect(url,key){sb=createClient(url,key);const {data:{session}}=await sb.auth.getSession();if(session)await acceptUser(session.user);else{user=null;isAdmin=false;setState();await loadData();}}
+async function acceptUser(u){user=u;isAdmin=u.app_metadata?.role==='admin';$('config').classList.add('hidden');setState();await loadData();}
+$('saveConfig').onclick=async()=>{try{const u=$('projectUrl').value.trim().replace(/\/$/,'');const k=$('anonKey').value.trim();if(!u.startsWith('https://')||!k)throw Error('URL dan key harus diisi.');localStorage.setItem('tvas_url',u);localStorage.setItem('tvas_key',k);await connect(u,k);msg($('status'),'Koneksi Supabase tersimpan. Silakan login.');$('auth').classList.remove('hidden');}catch(e){msg($('status'),e.message,true)}};
+$('forgetConfig').onclick=()=>{localStorage.removeItem('tvas_url');localStorage.removeItem('tvas_key');location.reload()};
+$('loginOpen').onclick=()=>{$('auth').classList.toggle('hidden');$('config').classList.toggle('hidden',!!sb)};
+$('signIn').onclick=async()=>{try{const {data,error}=await sb.auth.signInWithPassword({email:$('email').value.trim(),password:$('password').value});if(error)throw error;await acceptUser(data.user);msg($('status'),'Login berhasil.');}catch(e){msg($('status'),e.message,true)}};
+$('logout').onclick=async()=>{await sb.auth.signOut();user=null;isAdmin=false;setState();$('config').classList.remove('hidden');$('auth').classList.remove('hidden')};
+if(cfgUrl&&cfgKey){try{await connect(cfgUrl,cfgKey)}catch(e){console.error(e)}}
+async function loadData(){
+ try{
+  const [c,a]=await Promise.all([sb.from('app_categories').select('*').order('name'),sb.from('apps').select('*').order('created_at',{ascending:false})]);
+  if(c.error)throw c.error;if(a.error)throw a.error;categories=c.data||[];allApps=a.data||[];
+  if(isAdmin&&categories.length===0){const defaults=['IPTV','Player','Utility','Android TV','Lainnya'];const r=await sb.from('app_categories').upsert(defaults.map(name=>({name})),{onConflict:'name'});if(!r.error){const q=await sb.from('app_categories').select('*').order('name');categories=q.data||[];}}
+  renderCategories();renderApps();
+ }catch(e){msg($('status'),'Gagal memuat katalog: '+e.message,true)}
+}
+function renderCategories(){const sel=$('categoryFilter'),old=sel.value;sel.innerHTML='<option value="">Semua kategori</option>'+categories.map(c=>`<option value="${c.id}">${clean(c.name)}</option>`).join('');sel.value=old;$('categoryOptions').innerHTML=categories.map(c=>`<option value="${clean(c.name)}">`).join('')}
+$('categoryFilter').onchange=renderApps;$('search').oninput=renderApps;
+// Pencarian suara menggunakan Web Speech API pada browser yang mendukungnya.
+let voiceRecognition=null;
+$('voiceSearch').onclick=()=>{
+ const SpeechRecognition=window.SpeechRecognition||window.webkitSpeechRecognition;
+ if(!SpeechRecognition){msg($('status'),'Pencarian suara belum didukung browser ini. Coba buka TV Android Store melalui Google Chrome dan izinkan akses mikrofon.',true);return;}
+ if(voiceRecognition){try{voiceRecognition.stop()}catch(e){}voiceRecognition=null;$('voiceSearch').classList.remove('listening');$('voiceSearch').textContent='🎤';return;}
+ try{
+  const recognition=new SpeechRecognition();voiceRecognition=recognition;
+  recognition.lang='id-ID';recognition.interimResults=false;recognition.maxAlternatives=1;recognition.continuous=false;
+  $('voiceSearch').classList.add('listening');$('voiceSearch').textContent='■';msg($('status'),'Mendengarkan... Silakan sebutkan nama aplikasi.');
+  recognition.onresult=event=>{const spoken=event.results?.[0]?.[0]?.transcript||'';$('search').value=spoken.trim();renderApps();msg($('status'),spoken?'Pencarian suara: '+spoken:'Suara tidak dikenali. Coba lagi.');};
+  recognition.onerror=event=>{let detail='Tidak dapat menggunakan mikrofon.';if(event.error==='not-allowed'||event.error==='service-not-allowed')detail='Izin mikrofon ditolak. Izinkan mikrofon untuk situs TV Android Store di pengaturan Chrome.';else if(event.error==='no-speech')detail='Suara belum terdengar. Tekan mikrofon dan coba bicara lagi.';else if(event.error==='network')detail='Pengenalan suara memerlukan koneksi internet.';msg($('status'),detail,true);};
+  recognition.onend=()=>{$('voiceSearch').classList.remove('listening');$('voiceSearch').textContent='🎤';voiceRecognition=null;};
+  recognition.start();
+ }catch(e){voiceRecognition=null;$('voiceSearch').classList.remove('listening');$('voiceSearch').textContent='🎤';msg($('status'),'Mikrofon tidak dapat dimulai. Periksa izin mikrofon browser.',true);}
+};
+async function signed(path,download=false){if(!path)return null;if(/^https?:\/\//i.test(path))return path;const {data,error}=await sb.storage.from('apk-private').createSignedUrl(path,3600,download?{download:true}:{});if(error)throw error;return data.signedUrl}
+async function renderApps(){const term=$('search').value.toLowerCase(),cat=$('categoryFilter').value;const list=allApps.filter(a=>(!cat||a.category_id===cat)&&(`${a.name} ${a.description||''} ${a.package_name||''}`).toLowerCase().includes(term));$('apps').innerHTML='';if(!list.length){$('apps').innerHTML='<div class="panel">Belum ada aplikasi yang cocok.</div>';return}
+ for(const a of list){const c=categories.find(x=>x.id===a.category_id);let icon='';try{if(a.icon_path)icon=await signed(a.icon_path)}catch{}const card=document.createElement('article');card.className='card';card.innerHTML=`<div class="appicon">${icon?`<img src="${icon}" alt="">`:'▣'}</div><div class="appname">${clean(a.name)}</div><div class="meta">${clean(c?.name||'Tanpa kategori')} · v${clean(a.version||'-')}</div><div class="desc">${clean(a.description||'')}</div><div>${a.min_android?`<span class="pill">${clean(a.min_android)}</span>`:''}${a.supported_abis?.length?`<span class="pill">${clean(a.supported_abis.join(', '))}</span>`:''}</div><div class="row" style="margin-top:12px"><button class="download">Download APK</button>${isAdmin?'<button class="secondary edit">Edit</button><button class="secondary delete">Hapus</button>':''}</div>`;card.querySelector('.download').onclick=async()=>{try{const url=await signed(a.file_path,true);const link=document.createElement('a');link.href=url;link.download='';document.body.append(link);link.click();link.remove()}catch(e){msg($('status'),'Download gagal: '+e.message,true)}};if(isAdmin){card.querySelector('.edit').onclick=()=>openEdit(a);card.querySelector('.delete').onclick=async()=>{if(!confirm('Hapus aplikasi '+a.name+'?'))return;try{const r=await sb.from('apps').delete().eq('id',a.id);if(r.error)throw r.error;const paths=[a.file_path,a.icon_path].filter(p=>p&&!/^https?:\/\//i.test(p));if(paths.length){const rm=await sb.storage.from('apk-private').remove(paths);if(rm.error)console.warn('Data terhapus, tetapi file Storage gagal dihapus:',rm.error.message)}await loadData();}catch(e){msg($('adminStatus'),'Gagal menghapus: '+e.message,true)}}};$('apps').append(card)}
+}
+function openEdit(a){$('editId').value=a.id;$('editName').value=a.name||'';$('editPackage').value=a.package_name||'';$('editCategory').value=categories.find(c=>c.id===a.category_id)?.name||'';$('editVersion').value=a.version||'';$('editVersionCode').value=a.version_code??'';$('editMinAndroid').value=a.min_android||'';$('editAbis').value=(a.supported_abis||[]).join(', ');$('editDescription').value=a.description||'';$('editPublished').checked=!!a.is_published;$('editApkFile').value='';$('editIconFile').value='';$('editExternalUrl').value=/^https?:\/\//i.test(a.file_path||'')?a.file_path:'';hide($('editStatus'));$('editPanel').classList.remove('hidden');$('editPanel').scrollIntoView({behavior:'smooth',block:'start'})}
+$('cancelEdit').onclick=()=>{$('editPanel').classList.add('hidden');$('editId').value=''};
+$('saveEdit').onclick=async()=>{const out=$('editStatus');try{if(!isAdmin)throw Error('Akun ini bukan administrator.');const id=$('editId').value;const old=allApps.find(x=>x.id===id);if(!old)throw Error('Data aplikasi tidak ditemukan. Muat ulang katalog.');const name=$('editName').value.trim();if(!name)throw Error('Nama aplikasi wajib diisi.');const catName=$('editCategory').value.trim();let catId=null;if(catName){let c=categories.find(x=>x.name.toLowerCase()===catName.toLowerCase());if(!c){const cr=await sb.from('app_categories').insert({name:catName}).select().single();if(cr.error)throw cr.error;c=cr.data;categories.push(c)}catId=c.id}
+ let newApkPath=old.file_path,newIconPath=old.icon_path;const cleanup=[];const externalUrl=$('editExternalUrl').value.trim();if(externalUrl){if(!/^https:\/\//i.test(externalUrl))throw Error('URL eksternal harus diawali https://');newApkPath=externalUrl;}const apk=$('editApkFile').files[0];if(apk){if(!apk.name.toLowerCase().endsWith('.apk'))throw Error('File pengganti harus berekstensi .apk');if(apk.size>50*1024*1024)throw Error('File melebihi batas 50 MB.');newApkPath=`apks/${id}/${Date.now()}_${apk.name.replace(/[^a-zA-Z0-9._-]/g,'_')}`;const up=await sb.storage.from('apk-private').upload(newApkPath,apk,{contentType:'application/vnd.android.package-archive',upsert:false});if(up.error)throw up.error;cleanup.push(newApkPath)}
+ const icon=$('editIconFile').files[0];if(icon){newIconPath=`images/${id}/${Date.now()}_${icon.name.replace(/[^a-zA-Z0-9._-]/g,'_')}`;const up=await sb.storage.from('apk-private').upload(newIconPath,icon,{contentType:icon.type||'image/png',upsert:false});if(up.error){if(cleanup.length)await sb.storage.from('apk-private').remove(cleanup);throw up.error}cleanup.push(newIconPath)}
+ const patch={name,package_name:$('editPackage').value.trim()||null,description:$('editDescription').value.trim(),category_id:catId,version:$('editVersion').value.trim()||null,version_code:$('editVersionCode').value?Number($('editVersionCode').value):null,min_android:$('editMinAndroid').value.trim()||null,supported_abis:$('editAbis').value.split(',').map(x=>x.trim()).filter(Boolean),file_path:newApkPath,icon_path:newIconPath,is_published:$('editPublished').checked,updated_at:new Date().toISOString()};const up=await sb.from('apps').update(patch).eq('id',id);if(up.error){if(cleanup.length)await sb.storage.from('apk-private').remove(cleanup);throw up.error}const obsolete=[];if(apk&&old.file_path&&!/^https?:\/\//i.test(old.file_path))obsolete.push(old.file_path);if(icon&&old.icon_path)obsolete.push(old.icon_path);if(obsolete.length){const rm=await sb.storage.from('apk-private').remove(obsolete);if(rm.error)console.warn('Perubahan tersimpan, file lama belum terhapus:',rm.error.message)}msg(out,'Perubahan berhasil disimpan.');await loadData();setTimeout(()=>$('editPanel').classList.add('hidden'),700);
+ }catch(e){msg(out,'Gagal menyimpan: '+e.message,true)}};
+
+$('uploadApp').onclick=async()=>{const out=$('adminStatus');try{if(!isAdmin)throw Error('Akun ini bukan administrator.');const name=$('appName').value.trim(),file=$('apkFile').files[0],externalUrl=$('externalUrl').value.trim();if(!name||(!file&&!externalUrl))throw Error('Isi nama aplikasi dan pilih file APK atau masukkan URL APK eksternal.');if(file&&!file.name.toLowerCase().endsWith('.apk'))throw Error('Pilih file dengan ekstensi .apk');if(file&&file.size>50*1024*1024)throw Error('File melebihi batas 50 MB. Gunakan URL APK eksternal dari GitHub Releases.');if(externalUrl&&!/^https:\/\//i.test(externalUrl))throw Error('URL eksternal harus diawali https://');let catId=null;const catName=$('categoryName').value.trim();if(catName){let c=categories.find(x=>x.name.toLowerCase()===catName.toLowerCase());if(!c){const r=await sb.from('app_categories').insert({name:catName}).select().single();if(r.error)throw r.error;c=r.data;categories.push(c)}catId=c.id}
+ const id=crypto.randomUUID();let apkPath=externalUrl||null,r=null;if(file){apkPath=`apks/${id}/${file.name.replace(/[^a-zA-Z0-9._-]/g,'_')}`;r=await sb.storage.from('apk-private').upload(apkPath,file,{contentType:'application/vnd.android.package-archive',upsert:false});if(r.error)throw r.error;}
+ let iconPath=null;const icon=$('iconFile').files[0];if(icon){iconPath=`images/${id}/${icon.name.replace(/[^a-zA-Z0-9._-]/g,'_')}`;r=await sb.storage.from('apk-private').upload(iconPath,icon,{contentType:icon.type||'image/png',upsert:false});if(r.error)throw r.error}
+ const abis=$('abis').value.split(',').map(x=>x.trim()).filter(Boolean);
+ const record={id,name,package_name:$('packageName').value.trim()||null,description:$('description').value.trim(),category_id:catId,version:$('version').value.trim()||null,version_code:$('versionCode').value?Number($('versionCode').value):null,min_android:$('minAndroid').value.trim()||null,supported_abis:abis,file_path:apkPath,icon_path:iconPath,file_size_bytes:file?.size??null,is_published:$('published').checked};
+ r=await sb.from('apps').insert(record);if(r.error){await sb.storage.from('apk-private').remove([apkPath,...(iconPath?[iconPath]:[])]);throw r.error}
+ msg(out,'Upload berhasil. Aplikasi sudah masuk katalog.');$('appName').value='';$('packageName').value='';$('description').value='';$('apkFile').value='';$('externalUrl').value='';$('iconFile').value='';await loadData();
+ }catch(e){msg(out,e.message,true)}};
+</script>
+</body>
+</html>
